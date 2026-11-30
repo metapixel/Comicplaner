@@ -917,7 +917,7 @@ function showEdit(isbn,preset={}){
         <div class="covprev" id="covPrev">${isbn&&hasCover(it)?`<img src="${coverUrl(it)}" alt="Cover">`:`<span>Kein Cover</span>`}</div>
         <div class="covacts">
           <label class="covdrop" id="covDrop" tabindex="0"><input type="file" id="covFile" accept="image/*" hidden>
-            <b>Bild wählen</b> oder hierher ziehen<br><span class="muted small">auch Einfügen aus der Zwischenablage (⌘V) geht</span></label>
+            <b>Bild wählen</b> oder hierher ziehen<br><span class="muted small">auch Einfügen aus der Zwischenablage (Strg+V / ⌘V) geht</span></label>
           <div class="covbtns">${canAuto?`<button type="button" class="copy" id="covAuto">Automatisch suchen</button>`:""}${isbn&&hasCover(it)?`<button type="button" class="copy" id="covDel">Cover entfernen</button>`:""}</div>
           <div class="muted small" id="covMsg">${isbn?(it.cover==="manual"?"Eigenes Bild":it.cover==="auto"?"Automatisch gefunden":it.cover==="none"?"Automatisch nichts gefunden":it.cover==="off"?"Automatische Suche abgeschaltet":isFree(it)?"":"Wird automatisch gesucht"):"Das Bild wird beim Anlegen gespeichert."}</div>
         </div>
@@ -1210,16 +1210,25 @@ function userDelete(u){
 document.getElementById("usersBtn")?.addEventListener("click",showUsers);
 
 /* ---------- Cover: Dialog, Hochladen, Hintergrundsuche ---------- */
-let pendingCover=null;
-async function shrinkImage(file){   // im Browser verkleinern → schneller Upload, auch vom iPhone
+let pendingCover=null, coverPaste=null;
+document.addEventListener("paste",e=>{ if(coverPaste && document.getElementById("covBox") && $("#modalBg")?.classList.contains("show")) coverPaste(e); });
+async function decodeImage(file){   // erst createImageBitmap (unabhängig von der CSP), sonst <img> über blob:-Adresse
+  if(window.createImageBitmap){ try{ const b=await createImageBitmap(file); return {src:b,w:b.width,h:b.height,done:()=>b.close&&b.close()}; }catch(e){} }
   const url=URL.createObjectURL(file);
   try{
-    const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(new Error("Bild konnte nicht gelesen werden.")); i.src=url; });
-    const w=Math.min(800,img.naturalWidth), h=Math.round(img.naturalHeight*w/img.naturalWidth);
-    const c=document.createElement("canvas"); c.width=w; c.height=h;
-    const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,w,h); g.drawImage(img,0,0,w,h);
-    return await new Promise(res=>c.toBlob(b=>res(b||file),"image/jpeg",0.88));
+    const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(new Error("Dieses Bildformat kann der Browser nicht lesen – bitte JPEG, PNG, WebP oder GIF verwenden.")); i.src=url; });
+    return {src:img,w:img.naturalWidth,h:img.naturalHeight,done:()=>{}};
   } finally { URL.revokeObjectURL(url); }
+}
+async function shrinkImage(file){   // im Browser verkleinern → schneller Upload, auch vom iPhone
+  const im=await decodeImage(file);
+  try{
+    if(!im.w||!im.h) throw new Error("Das Bild ist leer.");
+    const w=Math.min(800,im.w), h=Math.round(im.h*w/im.w);
+    const c=document.createElement("canvas"); c.width=w; c.height=h;
+    const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,w,h); g.drawImage(im.src,0,0,w,h);
+    return await new Promise(res=>c.toBlob(b=>res(b||file),"image/jpeg",0.88));
+  } finally { im.done(); }
 }
 async function uploadCover(isbn,blob){
   const fd=new FormData(); fd.append("isbn",isbn); fd.append("image",blob,"cover.jpg");
@@ -1252,8 +1261,12 @@ function coverControls(isbn){
   ["dragleave","drop"].forEach(ev=>box.addEventListener(ev,e=>{ e.preventDefault(); box.classList.remove("drag"); }));
   box.addEventListener("drop",e=>take(e.dataTransfer.files[0]));
   drop.addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); $("#covFile").click(); } });
-  const onPaste=e=>{ const f=[...(e.clipboardData?.files||[])].find(x=>/^image\//.test(x.type)); if(f){ e.preventDefault(); take(f); } };
-  $("#modal").addEventListener("paste",onPaste);
+  coverPaste=e=>{   // Einfügen funktioniert überall im offenen Dialog, auch ohne Fokus im Feld
+    const cd=e.clipboardData; if(!cd) return;
+    let f=[...(cd.files||[])].find(x=>/^image\//.test(x.type));
+    if(!f){ const it=[...(cd.items||[])].find(x=>x.kind==="file"&&/^image\//.test(x.type)); f=it&&it.getAsFile(); }
+    if(f){ e.preventDefault(); take(f); }
+  };
   const auto=$("#covAuto");
   if(auto) auto.onclick=async()=>{ msg.textContent="Suche bei Google Books und Open Library …"; auto.disabled=true;
     try{ const d=await api("coverFetch",{isbn}); const it=items.get(isbn); it.cover=d.cover; it.coverVer=d.coverVer; saveCache(); render();

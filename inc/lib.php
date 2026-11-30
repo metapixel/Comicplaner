@@ -6,7 +6,7 @@
 declare(strict_types=1);
 
 const APP_NAME    = 'Comic-Planer';
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 const APP_SOURCE_URL = 'https://github.com/metapixel/Comicplaner';   // AGPL §13: Quellcode für Nutzer erreichbar halten
 const STATUSES    = ['interessant', 'kaufen', 'bestellt', 'da', 'verworfen'];
 
@@ -62,7 +62,7 @@ function security_headers(): void {
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: same-origin');
-    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 }
 function csrf_token(): string {
     start_session();
