@@ -142,12 +142,12 @@ case 'list':
         $s->execute([$latest]);
         $latestIsbns = $s->fetchAll(PDO::FETCH_COLUMN);
     }
-    $complete = [];
-    $s = $pdo->prepare('SELECT name FROM ' . t('series_meta') . ' WHERE user_id = ? AND complete = 1');
+    $complete = []; $nogaps = [];
+    $s = $pdo->prepare('SELECT name, complete, nogaps FROM ' . t('series_meta') . ' WHERE user_id = ? AND (complete = 1 OR nogaps = 1)');
     $s->execute([$U]);
-    foreach ($s as $r) $complete[] = $r['name'];
+    foreach ($s as $r) { if ($r['complete']) $complete[] = $r['name']; if ($r['nogaps']) $nogaps[] = $r['name']; }
     out(['ok' => true, 'items' => $items, 'meta' => ['imports' => $imports, 'latestImportId' => $latest, 'latestIsbns' => $latestIsbns,
-        'complete' => $complete, 'user' => $ME]]);
+        'complete' => $complete, 'nogaps' => $nogaps, 'user' => $ME]]);
 
 case 'status':
     need_post($method);
@@ -187,6 +187,8 @@ case 'import':
     $doNew = !empty($body['doNew']);
     $doChg = !empty($body['doChg']);
     $file  = v_str($body['file'] ?? '', 255);
+    $buy   = [];   // neue Bände aus gesammelten Reihen, die direkt auf „Kaufen“ sollen
+    foreach ((is_array($body['buy'] ?? null) ? $body['buy'] : []) as $b) if (is_string($b) && preg_match('/^\d{13}$/', $b)) $buy[$b] = true;
 
     $clean = [];
     foreach ($rows as $r) {
@@ -216,7 +218,7 @@ case 'import':
         $impId = (int)$pdo->lastInsertId();
 
         $ins = $pdo->prepare('INSERT INTO ' . t('comics') . ' (user_id, isbn, title, subtitle, authors, publisher, date_raw, pub_date, pub_month, price, price_sub, title_key, status, note, first_seen, first_import_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'interessant\', \'\', UTC_TIMESTAMP(), ?)');
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'\', UTC_TIMESTAMP(), ?)');
         $hist = $pdo->prepare('INSERT INTO ' . t('history') . ' (user_id, isbn, at, field, old_val, new_val, import_id) VALUES (?, ?, UTC_TIMESTAMP(), ?, ?, ?, ?)');
         $item = $pdo->prepare('INSERT IGNORE INTO ' . t('import_items') . ' (import_id, isbn) VALUES (?, ?)');
         $toVlb = $pdo->prepare('UPDATE ' . t('comics') . " SET source = 'vlb' WHERE user_id = ? AND isbn = ? AND source <> 'vlb'");
@@ -227,7 +229,7 @@ case 'import':
             $ex = $existing[$isbn] ?? null;
             if (!$ex) {
                 if (!$doNew) continue;
-                $ins->execute([$U, $isbn, $c['title'], $c['subtitle'], $c['authors'], $c['publisher'], $c['date_raw'], $c['pub_date'], $c['pub_month'], $c['price'], $c['price_sub'], $c['title_key'], $impId]);
+                $ins->execute([$U, $isbn, $c['title'], $c['subtitle'], $c['authors'], $c['publisher'], $c['date_raw'], $c['pub_date'], $c['pub_month'], $c['price'], $c['price_sub'], $c['title_key'], isset($buy[$isbn]) ? 'kaufen' : 'interessant', $impId]);
                 $item->execute([$impId, $isbn]);
                 $neu++;
                 continue;
@@ -361,22 +363,28 @@ case 'save':   // Eintrag anlegen oder bearbeiten
     }
     out(['ok' => true, 'isbn' => $key]);
 
-case 'series':   // Reihe umbenennen / als komplett markieren
+case 'series':   // Reihe umbenennen / als komplett markieren / Lücken ignorieren
     need_post($method);
     $name = v_str($body['name'] ?? '', 300);
     if (array_key_exists('rename', $body)) {
         $to = v_str($body['rename'], 300);
         $pdo->beginTransaction();
         $pdo->prepare('UPDATE ' . t('comics') . ' SET series = ? WHERE user_id = ? AND series = ?')->execute([$to, $U, $name]);
-        $s = $pdo->prepare('SELECT complete FROM ' . t('series_meta') . ' WHERE user_id = ? AND name = ?'); $s->execute([$U, $name]);
-        $c = (int)$s->fetchColumn();
+        $s = $pdo->prepare('SELECT complete, nogaps FROM ' . t('series_meta') . ' WHERE user_id = ? AND name = ?'); $s->execute([$U, $name]);
+        $m = $s->fetch() ?: ['complete' => 0, 'nogaps' => 0];
         $pdo->prepare('DELETE FROM ' . t('series_meta') . ' WHERE user_id = ? AND name = ?')->execute([$U, $name]);
-        if ($c && $to !== '') $pdo->prepare('INSERT INTO ' . t('series_meta') . ' (user_id, name, complete) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE complete = 1')->execute([$U, $to]);
+        if (($m['complete'] || $m['nogaps']) && $to !== '')
+            $pdo->prepare('INSERT INTO ' . t('series_meta') . ' (user_id, name, complete, nogaps) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE complete = GREATEST(complete, VALUES(complete)), nogaps = GREATEST(nogaps, VALUES(nogaps))')
+                ->execute([$U, $to, (int)$m['complete'], (int)$m['nogaps']]);
         $pdo->commit();
     }
     if (array_key_exists('complete', $body) && $name !== '') {
         $pdo->prepare('INSERT INTO ' . t('series_meta') . ' (user_id, name, complete) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE complete = VALUES(complete)')
             ->execute([$U, $name, !empty($body['complete']) ? 1 : 0]);
+    }
+    if (array_key_exists('nogaps', $body) && $name !== '') {
+        $pdo->prepare('INSERT INTO ' . t('series_meta') . ' (user_id, name, nogaps) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE nogaps = VALUES(nogaps)')
+            ->execute([$U, $name, !empty($body['nogaps']) ? 1 : 0]);
     }
     out(['ok' => true]);
 
@@ -485,8 +493,8 @@ case 'restore':   // ersetzt nur die eigenen Daten; interne IDs werden neu verge
             $nid = is_array($r) ? $remap($r['import_id'] ?? null) : null;
             if ($nid && preg_match('/^\d{13}$/', (string)($r['isbn'] ?? ''))) $insI->execute([$nid, $r['isbn']]);
         }
-        $insS = $pdo->prepare('INSERT IGNORE INTO ' . t('series_meta') . ' (user_id, name, complete) VALUES (?, ?, ?)');
-        foreach (($T['series_meta'] ?? []) as $r) if (is_array($r) && isset($r['name'])) $insS->execute([$U, v_str($r['name'], 300), !empty($r['complete']) ? 1 : 0]);
+        $insS = $pdo->prepare('INSERT IGNORE INTO ' . t('series_meta') . ' (user_id, name, complete, nogaps) VALUES (?, ?, ?, ?)');
+        foreach (($T['series_meta'] ?? []) as $r) if (is_array($r) && isset($r['name'])) $insS->execute([$U, v_str($r['name'], 300), !empty($r['complete']) ? 1 : 0, !empty($r['nogaps']) ? 1 : 0]);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();

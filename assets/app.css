@@ -334,3 +334,13 @@ body.view-col #range{display:none}
 .pwform .chk{display:flex;gap:8px;align-items:center}
 .pwform .chk input{display:inline-block;width:auto;margin:0}
 @media (max-width:520px){ .covbox{grid-template-columns:72px 1fr;gap:10px;padding:6px} .covprev{width:72px;height:105px} .covbtns{flex-wrap:wrap;gap:6px 14px} }
+/* ---------- 2.3: Lücken, deine Reihen, Nachladen ---------- */
+.tag.mine{background:var(--plum);color:#fff}
+.plist .diff.ok{color:var(--s-da)}
+.citem.gap{cursor:default;color:var(--muted);background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(180,83,42,.05) 8px 16px)}
+.citem.gap:hover{background:repeating-linear-gradient(135deg,transparent 0 8px,rgba(180,83,42,.08) 8px 16px)}
+.citem.gap .vol{color:var(--warn);font-weight:600;white-space:nowrap;font-size:13px;justify-self:end}
+@media (max-width:860px){ .citem.gap .vol{font-size:12px} }
+.citem.gap .cname{font-style:italic}
+.citem.gap .copy{white-space:nowrap}
+.more{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 0 8px}

@@ -43,12 +43,12 @@ const ui = {
   q:"", pub:"", range:"ab",
   statuses:new Set(["interessant","kaufen","bestellt","da"]),
   open:new Set(), closed:new Set(), view:"liste", maybe:false, table:false,
-  colStatuses:new Set(["da","bestellt","kaufen"]), colOpen:new Set(), hideComplete:false
+  colStatuses:new Set(["da","bestellt","kaufen"]), colOpen:new Set(), hideComplete:false, onlyGaps:false, myNew:false
 };
 try{ const s=JSON.parse(localStorage.getItem(UI_KEY)||"null");
-  if(s){ ui.range=s.range||ui.range; if(s.view) ui.view=s.view; ui.maybe=!!s.maybe; if(Array.isArray(s.statuses)) ui.statuses=new Set(s.statuses); if(Array.isArray(s.closed)) ui.closed=new Set(s.closed); if(Array.isArray(s.colStatuses)) ui.colStatuses=new Set(s.colStatuses); ui.hideComplete=!!s.hideComplete; }
+  if(s){ ui.range=s.range||ui.range; if(s.view) ui.view=s.view; ui.maybe=!!s.maybe; if(Array.isArray(s.statuses)) ui.statuses=new Set(s.statuses); if(Array.isArray(s.closed)) ui.closed=new Set(s.closed); if(Array.isArray(s.colStatuses)) ui.colStatuses=new Set(s.colStatuses); ui.hideComplete=!!s.hideComplete; ui.onlyGaps=!!s.onlyGaps; }
 }catch(e){}
-function saveUi(){ try{ localStorage.setItem(UI_KEY, JSON.stringify({range:ui.range,statuses:[...ui.statuses],closed:[...ui.closed],view:ui.view,maybe:ui.maybe,colStatuses:[...ui.colStatuses],hideComplete:ui.hideComplete})); }catch(e){} }
+function saveUi(){ try{ localStorage.setItem(UI_KEY, JSON.stringify({range:ui.range,statuses:[...ui.statuses],closed:[...ui.closed],view:ui.view,maybe:ui.maybe,colStatuses:[...ui.colStatuses],hideComplete:ui.hideComplete,onlyGaps:ui.onlyGaps})); }catch(e){} }
 
 const $ = s=>document.querySelector(s);
 const esc = s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -164,14 +164,17 @@ function analyse(rows){
     (diffs.length?changed:same).push({row:r, ex, diffs});
   }
   // gone: known items not in this file
-  const gone=[...items.values()].filter(x=>!seen.has(x.isbn));
+  const gone=[...items.values()].filter(x=>!seen.has(x.isbn) && (x.source||"vlb")==="vlb" && !isFree(x));   // nur Titel, die aus der Merkliste kamen
   // possible duplicates by title (new items vs existing, or new vs new)
   const keyMap=new Map();
   for(const x of items.values()){ const k=titleKey(x.title,x.subtitle); if(k) (keyMap.get(k)||keyMap.set(k,[]).get(k)).push(x); }
   const similar=[];
   for(const r of neu){ const k=titleKey(r.title,r.subtitle); if(!k) continue; const hit=(keyMap.get(k)||[]).filter(x=>x.isbn!==r.isbn);
     if(hit.length) similar.push({row:r, hits:hit}); (keyMap.get(k)||keyMap.set(k,[]).get(k)).push(r); }
-  return {neu, changed, same, dupInFile, gone, similar, total:seen.size};
+  buildSeriesIndex([...items.values()]);
+  const mine=[];
+  for(const r of neu){ const m=collectedFor(groupOf(r)); if(m) mine.push({row:r, ...m}); }
+  return {neu, changed, same, dupInFile, gone, similar, mine, total:seen.size};
 }
 
 /* ---------- helpers ---------- */
@@ -215,6 +218,8 @@ function showPreview(fname, parsed, A){
   const first=items.size===0;
   const tabs=[
     {k:"neu",l:"Neu",n:A.neu.length,html:()=>A.neu.map(r=>line(r)).join("")},
+    {k:"mine",l:"Aus deinen Reihen",n:A.mine.length,html:()=>A.mine.map(m=>line(m.row,
+      `<div class="diff ok">Reihe „${esc(m.name)}“${m.vol?` · Bd. ${esc(m.vol)}`:""} · du hast ${m.owned} ${m.owned===1?"Band":"Bände"}${m.maxNum?`, bis Bd. ${m.maxNum}`:""}</div>${m.dupVol?`<div class="diff">Bd. ${esc(m.vol)} ist in dieser Reihe schon eingetragen – Dublette?</div>`:""}`)).join("")},
     {k:"changed",l:"Geändert",n:A.changed.length,html:()=>A.changed.map(c=>line({...c.row,status:c.ex.status},
       c.diffs.map(d=>`<div class="diff">${FIELDS[d.field]}: ${fmtVal(d.field,d.from)} → ${fmtVal(d.field,d.to)}</div>`).join(""))).join("")},
     {k:"similar",l:"Mögliche Dubletten",n:A.similar.length,html:()=>A.similar.map(s=>line(s.row,
@@ -223,13 +228,14 @@ function showPreview(fname, parsed, A){
     {k:"same",l:"Unverändert",n:A.same.length,html:()=>A.same.map(c=>line({...c.row,status:c.ex.status})).join("")},
     {k:"gone",l:"Nicht mehr in Liste",n:first?0:A.gone.length,html:()=>A.gone.map(r=>line(r)).join("")},
   ];
-  let cur=tabs.find(t=>t.n)?.k||"neu";
+  let cur=A.mine.length?"mine":(tabs.find(t=>t.n)?.k||"neu");
   openModal(`<h2>Import prüfen</h2>
     <div class="sub">${esc(fname)} · ${A.total} Titel erkannt${parsed.skipped?` · ${parsed.skipped} Zeilen ohne gültige ISBN übersprungen`:""}</div>
     <div class="sumgrid" id="sg"></div>
     <div class="plist" id="pl"></div>
     <div class="opts">
       <label><input type="checkbox" id="oNew" checked> ${A.neu.length} neue Titel übernehmen (Status „Interessant“)</label>
+      ${A.mine.length?`<label><input type="checkbox" id="oBuy"> davon die ${A.mine.length===1?"eine Neuerscheinung":A.mine.length+" Neuerscheinungen"} aus deinen Reihen gleich auf „Kaufen“ setzen</label>`:""}
       <label><input type="checkbox" id="oChg" checked ${A.changed.length?"":"disabled"}> ${A.changed.length} Änderungen übernehmen (Status &amp; Notizen bleiben erhalten)</label>
       ${!first && A.gone.length?`<span style="color:var(--muted);font-size:13px">${A.gone.length} Titel fehlen in dieser Datei. Sie bleiben erhalten und werden als „nicht mehr in Merkliste“ markiert.</span>`:""}
     </div>
@@ -243,20 +249,22 @@ function showPreview(fname, parsed, A){
   renderTabs();
   $("#sg").addEventListener("click",e=>{ const b=e.target.closest(".sumbox"); if(b){ cur=b.dataset.k; renderTabs(); } });
   $("#cancel").onclick=()=>{ if(!busy) closeModal(); };
-  $("#go").onclick=()=>commitImport(fname,A,$("#oNew").checked,$("#oChg").checked);
+  $("#oNew").addEventListener("change",e=>{ const b=$("#oBuy"); if(b){ b.disabled=!e.target.checked; if(!e.target.checked) b.checked=false; } });
+  $("#go").onclick=()=>commitImport(fname,A,$("#oNew").checked,$("#oChg").checked,!!$("#oBuy")?.checked);
 }
 
-async function commitImport(fname,A,doNew,doChg){
+async function commitImport(fname,A,doNew,doChg,doBuy){
   if(busy) return; busy=true;
   $("#go").disabled=true; $("#cancel").disabled=true;
   const prog=$("#prog"); prog.style.display="block"; prog.firstChild.style.width="40%";
   const rows=[...A.neu,...A.changed.map(c=>c.row),...A.same.map(c=>c.row)].map(r=>({...r,titleKey:titleKey(r.title,r.subtitle)}));
   try{
-    const r=await api("import",{file:fname,rows,doNew,doChg});
+    const buy=doNew&&doBuy?A.mine.map(m=>m.row.isbn):[];
+    const r=await api("import",{file:fname,rows,doNew,doChg,buy});
     prog.firstChild.style.width="100%";
     await load();
     busy=false; closeModal();
-    toast(`Import gespeichert: ${r.neu} neu, ${r.geaendert} geändert`);
+    toast(`Import gespeichert: ${r.neu} neu${doNew&&A.mine.length?` (${A.mine.length} aus deinen Reihen${buy.length?", auf „Kaufen“":""})`:""}, ${r.geaendert} geändert`);
   }catch(e){
     busy=false;
     $("#ierr").textContent=dbErr(e);
@@ -303,6 +311,7 @@ function flags(it){
   const f=[];
   const imps=meta.imports||[];
   if(imps.length>1 && it.firstImportId===meta.latestImportId) f.push(`<span class="tag">neu</span>`);
+  const mn=myNewOf(it); if(mn) f.push(`<span class="tag mine" title="Du sammelst „${esc(mn)}“">deine Reihe</span>`);
   if(it.changedImportId && it.changedImportId===meta.latestImportId){
     const dch=(it.history||[]).find(h=>h.field==="dateRaw" && h.importId===it.changedImportId);
     f.push(`<span class="tag warn">${dch?"Termin geändert":"geändert"}</span>`);
@@ -325,6 +334,7 @@ function inRange(m){
 }
 function render(){
   const all=[...items.values()];
+  buildSeriesIndex(all);
   // similar-title detection across the whole list
   const km=new Map(); for(const it of all){ delete it._similar; const k=itemKey(it); if(k)(km.get(k)||km.set(k,[]).get(k)).push(it); }
   for(const arr of km.values()) if(arr.length>1) for(const it of arr) it._similar=arr.filter(x=>x!==it).map(x=>x.isbn).join(", ");
@@ -359,21 +369,31 @@ function render(){
     main.innerHTML=`<div class="empty drop" id="emptyDrop"><h2>Noch keine Titel</h2><p>Exportiere deine Merkliste in VLB-TIX als Excel oder CSV und importiere sie hier.</p><button class="btn" data-act="import">Merkliste importieren</button></div>`;
     $("#monthNav").innerHTML=""; return;
   }
-  const vis=all.filter(matches);
+  const myNew=all.filter(x=>myNewOf(x));
+  if(ui.myNew && !myNew.length) ui.myNew=false;
+  const vis=ui.myNew&&!ui.q ? myNew.filter(it=>!ui.pub||it.publisher===ui.pub) : all.filter(matches);
   const groups=new Map();
   let hiddenRange=0;
-  for(const it of vis){ const m=it.month||""; if(!inRange(m)){ hiddenRange++; continue; } (groups.get(m)||groups.set(m,[]).get(m)).push(it); }
+  for(const it of vis){ const m=it.month||""; if(!ui.myNew && !inRange(m)){ hiddenRange++; continue; } (groups.get(m)||groups.set(m,[]).get(m)).push(it); }
   const keys=[...groups.keys()].sort((a,b)=> (a||"9999")<(b||"9999")?-1:1);
   if(ui.range==="past") keys.reverse();
 
+  const myChip=myNew.length&&!ui.q?` <button class="chip filt ${ui.myNew?"on":""}" data-act="mynew" aria-pressed="${ui.myNew}" title="Neu im letzten Import, aus Reihen, von denen du schon Bände hast">${ui.myNew?`Nur neue Bände aus deinen Reihen (${myNew.length}) – alle zeigen`:`${myNew.length} neue ${myNew.length===1?"Band":"Bände"} aus deinen Reihen`}</button>`:"";
   let html=ui.q?`<p class="hint">Suche in allen ${all.length} Titeln – Filter und Zeitraum sind dabei aus. <b>${vis.length}</b> Treffer.</p>`:`<p class="hint">${vis.length-hiddenRange} von ${all.length} Titeln angezeigt`;
-  if(!ui.q){
+  if(!ui.q && ui.myNew) html+=` · Status und Zeitraum sind dabei aus${myChip}</p>`;
+  else if(!ui.q){
   if(hiddenRange && ui.range==="ab") html+=` · ${hiddenRange} bereits erschienen <button data-act="showall">alle zeigen</button>`;
   const DEF=["interessant","kaufen","bestellt","da"]; if(!(ui.statuses.size===4 && DEF.every(k=>ui.statuses.has(k)))) html+=` · Filter aktiv <button data-act="allstatus">alle Status</button>`;
-  html+=`</p>`; }
+  html+=`${myChip}</p>`; }
   if(!keys.length) html+=`<div class="empty"><p>Keine Titel für diese Filter.</p></div>`;
+  const limit=pageLimit(); let shown=0; pg.ends={};
+  const totalVis=keys.reduce((a,m)=>a+groups.get(m).length,0);
+  for(const m of keys){ pg.ends["m-"+(m||"offen")]=(shown+=groups.get(m).length); }
+  shown=0;
   for(const m of keys){
+    if(shown>=limit) break;
     const list=groups.get(m).sort((a,b)=>(a.date||a.month||"z").localeCompare(b.date||b.month||"z")||dispTitle(a).localeCompare(dispTitle(b),"de",{numeric:true}));
+    const part=list.slice(0,limit-shown); shown+=part.length;
     const plan=list.filter(x=>x.status==="kaufen").reduce((a,x)=>a+(x.price||0),0);
     const best=list.filter(x=>x.status==="bestellt").reduce((a,x)=>a+(x.price||0),0);
     const da=list.filter(x=>x.status==="da").length;
@@ -382,9 +402,11 @@ function render(){
     html+=`<section class="month ${ui.closed.has(id)?"closed":""}" id="${id}">
       <div class="mhead ${past?"past":""}" data-toggle="${id}"><h2><span class="caret">▾</span>${monthLabel(m)}</h2>
       <div class="meta"><span><b>${list.length}</b> Titel</span>${plan?`<span>Kaufen <b>${eur(plan)}</b></span>`:""}${best?`<span>Bestellt <b>${eur(best)}</b></span>`:""}${da?`<span><b>${da}</b> da</span>`:""}</div></div>
-      <div class="items">${list.map(itemHtml).join("")}</div></section>`;
+      <div class="items">${part.map(itemHtml).join("")}</div></section>`;
   }
+  html+=moreHtml(shown,totalVis,"Titel");
   main.innerHTML=html;
+  watchMore();
 
   // month nav
   let nav="", lastY="";
@@ -445,8 +467,11 @@ $("#statusChips").addEventListener("click",e=>{ const b=e.target.closest(".chip"
 $("#main").addEventListener("click",e=>{
   const act=e.target.closest("[data-act]");
   if(act && act.dataset.act==="import"){ showImportStart(); return; }
+  if(act && act.dataset.act==="more"){ loadMore(); return; }
   if(act){ if(act.dataset.act==="showall"){ ui.range="alle"; $("#range").value="alle"; }
-    if(act.dataset.act==="allstatus") ui.statuses=new Set(STATUS.map(s=>s.k)); saveUi(); render(); return; }
+    if(act.dataset.act==="allstatus") ui.statuses=new Set(STATUS.map(s=>s.k));
+    if(act.dataset.act==="mynew"){ ui.myNew=!ui.myNew; window.scrollTo({top:0}); }
+    saveUi(); render(); return; }
   const tg=e.target.closest("[data-toggle]");
   if(tg){ const id=tg.dataset.toggle; ui.closed.has(id)?ui.closed.delete(id):ui.closed.add(id); saveUi(); tg.parentElement.classList.toggle("closed"); return; }
   const cp=e.target.closest("[data-copy]");
@@ -466,7 +491,9 @@ $("#main").addEventListener("click",e=>{
 });
 $("#main").addEventListener("input",e=>{ if(e.target.matches("[data-note]")){ const isbn=e.target.closest(".item").dataset.isbn; setNote(isbn,e.target.value); } });
 $("#monthNav").addEventListener("click",e=>{ const a=e.target.closest("[data-jump]"); if(!a) return; e.preventDefault();
-  const id=a.dataset.jump; if(ui.closed.has(id)){ ui.closed.delete(id); saveUi(); document.getElementById(id)?.classList.remove("closed"); }
+  const id=a.dataset.jump;
+  if(!document.getElementById(id) && pg.ends[id]){ pg.limit=Math.max(pg.limit,pg.ends[id]); render(); }   // Ziel noch nicht geladen → bis dahin nachladen
+  if(ui.closed.has(id)){ ui.closed.delete(id); saveUi(); document.getElementById(id)?.classList.remove("closed"); }
   document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"}); });
 document.addEventListener("dragover",e=>{ if(!$("#modalBg").classList.contains("show")) e.preventDefault(); });
 document.addEventListener("drop",e=>{ if($("#modalBg").classList.contains("show")) return; e.preventDefault();
@@ -534,12 +561,12 @@ let offline=false, cachedAt=null;
 function applyData(d){
   const m=new Map(); for(const x of d.items) m.set(x.isbn,x);
   items=m;
-  meta={imports:d.meta.imports||[], latestImportId:d.meta.latestImportId, complete:new Set(d.meta.complete||[])};
+  meta={imports:d.meta.imports||[], latestImportId:d.meta.latestImportId, complete:new Set(d.meta.complete||[]), nogaps:new Set(d.meta.nogaps||[])};
   latestIsbns=d.meta.latestIsbns?new Set(d.meta.latestIsbns):null;
 }
 function saveCache(){
   try{ localStorage.setItem(CACHE_KEY, JSON.stringify({at:cachedAt||new Date().toISOString(), items:[...items.values()].map(({_s,_similar,...x})=>x),
-    meta:{imports:meta.imports, latestImportId:meta.latestImportId, latestIsbns:latestIsbns?[...latestIsbns]:null, complete:[...(meta.complete||[])]}})); }catch(e){}
+    meta:{imports:meta.imports, latestImportId:meta.latestImportId, latestIsbns:latestIsbns?[...latestIsbns]:null, complete:[...(meta.complete||[])], nogaps:[...(meta.nogaps||[])]}})); }catch(e){}
 }
 function loadCache(){ try{ const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null"); if(c&&Array.isArray(c.items)){ applyData(c); cachedAt=c.at; return true; } }catch(e){} return false; }
 function queue(){ try{ return JSON.parse(localStorage.getItem(QUEUE_KEY)||"[]"); }catch(e){ return []; } }
@@ -822,32 +849,46 @@ function renderCollection(all){
   if(ui.hideComplete && !q){   // komplette Reihen ausblenden (bei der Suche wird immer alles gezeigt)
     keys=keys.filter(k=>{ const c=k && meta.complete && meta.complete.has(k); if(c) hiddenBooks+=groups.get(k).length; return !c; });
   }
+  const gapKeys=keys.filter(k=>gapsOf(k));
+  if(ui.onlyGaps && !gapKeys.length) ui.onlyGaps=false;
+  if(ui.onlyGaps && !q) keys=gapKeys;
+  const nMiss=gapKeys.reduce((a,k)=>a+gapsOf(k).miss.length,0);
   const shown=keys.reduce((a,k)=>a+groups.get(k).length,0);
   const read=keys.reduce((a,k)=>a+groups.get(k).filter(x=>x.read).length,0);
   let html=`<p class="hint">${q?`Suche in allen ${all.length} Titeln – <b>${vis.length}</b> Treffer in ${keys.length} Reihen.`:`<b>${keys.length}</b> Reihen · <b>${shown}</b> Bände · ${read} gelesen · ${shown-read} ungelesen`}
     ${!q&&nComplete?`<button class="chip filt ${ui.hideComplete?"on":""}" data-act="hidecomplete" aria-pressed="${ui.hideComplete}">${ui.hideComplete?`${nComplete} komplette Reihen ausgeblendet (${hiddenBooks} Bände)`:`Komplette Reihen ausblenden (${nComplete})`}</button>`:""}
+    ${!q&&gapKeys.length?`<button class="chip filt ${ui.onlyGaps?"on":""}" data-act="onlygaps" aria-pressed="${ui.onlyGaps}" title="Fehlende Bandnummern innerhalb einer Reihe">${ui.onlyGaps?`Nur Reihen mit Lücken (${gapKeys.length}) – alle zeigen`:`${gapKeys.length} Reihen mit Lücken · ${nMiss} Bände fehlen`}</button>`:""}
     </p>`;
   if(!keys.length) html+=`<div class="empty"><p>${q?"Nichts gefunden – den Titel hast du nicht.":"Noch keine Einträge in der Sammlung."}</p></div>`;
   let nav="", lastL="";
-  for(const k of keys){
+  const limit=pageLimit(); pg.ends={};
+  keys.forEach((k,i)=>{ const id="s-"+(k?hashId(k):"einzel"); pg.ends[id]=i+1; });
+  keys.forEach((k,i)=>{
+    const id="s-"+(k?hashId(k):"einzel");
+    const L=(k?sortName(k)[0]:"#").toUpperCase(); const letter=/[A-ZÄÖÜ]/.test(L)?L.normalize("NFD")[0]:"#";
+    if(letter!==lastL){ nav+=`<a href="#${id}" data-jump="${id}"><span>${letter==="#"?"0–9":letter}</span></a>`; lastL=letter; }
+  });
+  for(const k of keys.slice(0,limit)){
     const list=groups.get(k).sort((a,b)=>coll.compare(a._g.v||"~",b._g.v||"~")||coll.compare(a._g.name||"",b._g.name||""));
     const stored=list.some(x=>x.series===k);
     const id="s-"+(k?hashId(k):"einzel");
     const open=q || ui.colOpen.has(k);
     const rd=list.filter(x=>x.read).length;
     const complete=meta.complete && meta.complete.has(k);
-    const L=(k?sortName(k)[0]:"#").toUpperCase(); const letter=/[A-ZÄÖÜ]/.test(L)?L.normalize("NFD")[0]:"#";
-    if(letter!==lastL){ nav+=`<a href="#${id}" data-jump="${id}"><span>${letter==="#"?"0–9":letter}</span></a>`; lastL=letter; }
+    const gp=gapsOf(k), gpAny=k?gapsOf(k,true):null, noG=meta.nogaps && meta.nogaps.has(k);
     html+=`<section class="series ${open?"":"closed"}" id="${id}" data-series="${esc(k)}">
       <div class="shead" data-stoggle><span class="caret">▾</span><b>${k?esc(k):"Einzelbände"}</b>
         <span class="meta">${list.length} ${list.length===1?"Band":"Bände"}${rd?` · ${rd===list.length?"alle gelesen":rd+" gelesen"}`:""}</span>
         ${complete?`<span class="tag ok">komplett</span>`:""}
-        ${k?`<span class="sacts">${stored?`<button class="copy" data-srename title="Reihe umbenennen">umbenennen</button>`:""}<button class="copy" data-scomplete>${complete?"nicht komplett":"komplett"}</button></span>`:""}
+        ${gp?`<span class="tag warn" title="Fehlende Bände (geprüft Bd. ${gp.from}–${gp.to}): ${gp.runs.map(runTxt).join(", ")}">${gapLabel(gp)}</span>`:""}
+        ${k?`<span class="sacts">${stored?`<button class="copy" data-srename title="Reihe umbenennen">umbenennen</button>`:""}<button class="copy" data-scomplete>${complete?"nicht komplett":"komplett"}</button>${gpAny&&!complete||noG?`<button class="copy" data-sgaps title="${noG?"Fehlende Bände wieder anzeigen":"Für diese Reihe keine Lücken anzeigen, z. B. wenn du nur einzelne Bände sammelst"}">${noG?"Lücken zeigen":"Lücken ignorieren"}</button>`:""}</span>`:""}
       </div>
-      ${open?`<div class="sitems">${list.map(colItemHtml).join("")}</div>`:""}
+      ${open?`<div class="sitems">${seriesRows(list,gp)}</div>`:""}
     </section>`;
   }
+  html+=moreHtml(Math.min(limit,keys.length),keys.length,"Reihen");
   $("#main").innerHTML=html;
+  watchMore();
   $("#monthNav").innerHTML=`<div class="letters">${nav}</div>`;
 }
 /* Reihe/Band für VLB-/DNB-Titel ohne eingetragene Reihe aus Titel und Untertitel ableiten */
@@ -861,6 +902,89 @@ function groupOf(it){
   if((m=t.match(/^(.*\D)\s+(\d{1,3})$/)) && m[1].trim().length>1) return {s:m[1].trim(), v:z(m[2]), name:sub, derived:true};
   return {s:"", v:"", name:t+(sub?" · "+sub:""), derived:false};
 }
+/* ---------- Reihen-Auswertung: Bandnummern, Lücken, gesammelte Reihen ---------- */
+const sKey=s=>fold(s).replace(/\s+/g," ").trim();
+function volNums(v){   // „12“, „12a“ → 12 · „1-3“ / „1–3“ → 1,2,3 · „1+2“ → 1,2
+  const t=String(v||"").trim(); let m;
+  if((m=t.match(/^(\d{1,4})\s*[-–]\s*(\d{1,4})$/))){ const a=+m[1], b=+m[2]; if(b>=a && b-a<=50){ const r=[]; for(let i=a;i<=b;i++) r.push(i); return r; } return []; }
+  if((m=t.match(/^(\d{1,4})\s*[+&\/]\s*(\d{1,4})$/))) return [+m[1],+m[2]];
+  if((m=t.match(/^(\d{1,4})[a-z]?$/i))) return [+m[1]];
+  return [];
+}
+const OWNED=new Set(["da","bestellt","kaufen"]);
+let seriesIdx={byName:new Map(), byKey:new Map()};
+function buildSeriesIndex(all){
+  const byName=new Map(), byKey=new Map();
+  for(const it of all){
+    const g=it._g=groupOf(it); if(!g.s) continue;
+    let e=byName.get(g.s); if(!e) byName.set(g.s,e={nums:new Set()});
+    const nums=volNums(g.v); for(const n of nums) e.nums.add(n);
+    const own=OWNED.has(it.status||"interessant");
+    for(const k of new Set([sKey(g.s), sKey(g.s.split(" › ")[0])])){   // Unterreihen zählen auch für die Hauptreihe
+      let c=byKey.get(k); if(!c) byKey.set(k,c={name:g.s, owned:[], nums:new Set()});
+      if(sKey(c.name)!==k && sKey(g.s)===k) c.name=g.s;   // Anzeigename: die Hauptreihe selbst, nicht eine Unterreihe
+      for(const n of nums) c.nums.add(n);
+      if(own) c.owned.push(it.isbn);
+    }
+  }
+  seriesIdx={byName, byKey};
+}
+/* Gehört ein (neuer) Titel zu einer Reihe, von der du schon etwas hast? */
+function collectedFor(g,exceptIsbn){
+  if(!g.s) return null;
+  const c=seriesIdx.byKey.get(sKey(g.s)); if(!c) return null;
+  const owned=c.owned.filter(x=>x!==exceptIsbn); if(!owned.length) return null;
+  if(exceptIsbn) return {name:c.name};   // Planung: nur „gehört zu deiner Reihe“
+  const nums=volNums(g.v);
+  const ownNums=owned.flatMap(x=>{ const it=items.get(x); return it?volNums((it._g||groupOf(it)).v):[]; });
+  return {name:c.name, vol:g.v, owned:owned.length, maxNum:ownNums.length?Math.max(...ownNums):0, dupVol:nums.length>0 && nums.every(n=>c.nums.has(n))};
+}
+function myNewOf(it){   // neu im letzten Import und aus einer gesammelten Reihe → Name der Reihe
+  if((meta.imports||[]).length<2 || it.firstImportId!==meta.latestImportId || isFree(it)) return "";
+  const c=collectedFor(it._g||groupOf(it),it.isbn); return c?c.name:"";
+}
+function runsOf(a){ const r=[]; for(const n of a){ const l=r[r.length-1]; if(l && n===l[1]+1) l[1]=n; else r.push([n,n]); } return r; }
+const runTxt=r=>r[0]===r[1]?String(r[0]):r[0]+"–"+r[1];
+function gapsOf(name,ignoreFlags){   // fehlende Nummern zwischen erstem (bzw. 1) und höchstem Band
+  if(!name) return null;
+  if(!ignoreFlags && ((meta.complete&&meta.complete.has(name)) || (meta.nogaps&&meta.nogaps.has(name)))) return null;
+  const e=seriesIdx.byName.get(name); if(!e || e.nums.size<2) return null;
+  const nums=[...e.nums].sort((a,b)=>a-b);
+  const from=nums[0]<=3?1:nums[0], to=nums[nums.length-1];
+  const miss=[]; for(let i=from;i<=to;i++) if(!e.nums.has(i)) miss.push(i);
+  return miss.length?{from,to,miss,runs:runsOf(miss)}:null;
+}
+function gapLabel(gp){
+  const shown=gp.runs.slice(0,3).map(runTxt).join(", ");
+  return `fehlt: ${shown}${gp.runs.length>3?` … (${gp.miss.length})`:""}`;
+}
+function seriesRows(list,gp){   // Bände plus Platzhalter für fehlende Nummern, nach Band sortiert
+  if(!gp) return list.map(colItemHtml).join("");
+  const rows=list.map(it=>({k:volNums(it._g.v)[0]??Infinity, html:colItemHtml(it)}));
+  for(const r of gp.runs){
+    const len=r[1]-r[0]+1;
+    if(len<=3) for(let n=r[0];n<=r[1];n++) rows.push({k:n-0.5, html:`<div class="citem gap"><span class="vol">${n}</span><span class="cname">fehlt</span><button class="copy" data-gapadd="${n}" title="Mit Reihe und Band vorbelegt anlegen">auf Wunschliste</button></div>`});
+    else rows.push({k:r[0]-0.5, html:`<div class="citem gap"><span class="vol">${r[0]}–${r[1]}</span><span class="cname">${len} Bände fehlen</span><button class="copy" data-gapadd="${r[0]}" title="Bd. ${r[0]} anlegen">Bd. ${r[0]} anlegen</button></div>`});
+  }
+  return rows.sort((a,b)=>a.k-b.k).map(r=>r.html).join("");
+}
+
+/* ---------- Seitenweise anzeigen: große Listen in Portionen, Rest beim Scrollen ---------- */
+const PAGE={liste:100, sammlung:60};
+const pg={sig:"", limit:0, ends:{}};
+function pageSig(){ return JSON.stringify([ui.view,ui.q,ui.pub,ui.range,[...ui.statuses].sort(),[...ui.colStatuses].sort(),ui.hideComplete,ui.onlyGaps,ui.myNew]); }
+function pageLimit(){ const s=pageSig(); if(s!==pg.sig){ pg.sig=s; pg.limit=PAGE[ui.view]||100; } return pg.limit; }   // neue Filter → wieder vorne anfangen
+function moreHtml(shown,total,unit){
+  return shown<total?`<div class="more" id="more"><button class="btn ghost" data-act="more">Weitere ${Math.min(PAGE[ui.view]||100,total-shown)} ${unit} anzeigen</button><span class="muted small">${shown} von ${total}</span></div>`:"";
+}
+let moreObs=null;
+function watchMore(){
+  if(moreObs) moreObs.disconnect();
+  const el=document.getElementById("more"); if(!el || !("IntersectionObserver" in window)) return;
+  moreObs=new IntersectionObserver(es=>{ if(es.some(x=>x.isIntersecting)){ moreObs.disconnect(); loadMore(); } },{rootMargin:"600px 0px"});
+  moreObs.observe(el);
+}
+function loadMore(){ pg.limit+=PAGE[ui.view]||100; scheduleRender(); }
 function hashId(s){ let h=0; for(const c of s) h=(h*31+c.codePointAt(0))|0; return (h>>>0).toString(36); }
 function colItemHtml(it){
   const st=it.status||"interessant";
@@ -876,11 +1000,18 @@ $("#main").addEventListener("click",e=>{
   if(ui.view!=="sammlung") return;
   e.stopPropagation();
   const act=e.target.closest("[data-act]");
-  if(act){ if(act.dataset.act==="hidecomplete"){ ui.hideComplete=!ui.hideComplete; saveUi(); render(); } return; }
+  if(act){ const a=act.dataset.act;
+    if(a==="more") loadMore();
+    if(a==="hidecomplete"){ ui.hideComplete=!ui.hideComplete; saveUi(); render(); }
+    if(a==="onlygaps"){ ui.onlyGaps=!ui.onlyGaps; saveUi(); window.scrollTo({top:0}); render(); }
+    return; }
   const sec=e.target.closest("section.series"); if(!sec) return;
   const name=sec.dataset.series;
   if(e.target.closest("[data-srename]")){ renameSeries(name); return; }
   if(e.target.closest("[data-scomplete]")){ toggleComplete(name); return; }
+  if(e.target.closest("[data-sgaps]")){ toggleNoGaps(name); return; }
+  const ga=e.target.closest("[data-gapadd]"); if(ga){ addMissing(name,ga.dataset.gapadd); return; }
+  if(e.target.closest(".citem.gap")) return;
   if(e.target.closest("[data-stoggle]")){ if(ui.q) return; ui.colOpen.has(name)?ui.colOpen.delete(name):ui.colOpen.add(name); render(); return; }
   const ci=e.target.closest(".citem"); if(!ci) return;
   const isbn=ci.dataset.isbn;
@@ -898,6 +1029,18 @@ function renameSeries(name){
 async function toggleComplete(name){
   const c=!(meta.complete&&meta.complete.has(name));
   try{ await api("series",{name,complete:c}); c?meta.complete.add(name):meta.complete.delete(name); render(); saveCache(); }catch(e){ toast(dbErr(e)); }
+}
+async function toggleNoGaps(name){
+  const v=!(meta.nogaps&&meta.nogaps.has(name));
+  try{ await api("series",{name,nogaps:v}); v?meta.nogaps.add(name):meta.nogaps.delete(name); render(); saveCache(); toast(v?"Lücken für diese Reihe ausgeblendet":"Lücken werden wieder angezeigt"); }catch(e){ toast(dbErr(e)); }
+}
+/* Fehlenden Band anlegen: Reihe und Bandnummer vorbelegt, Verlag aus der Reihe übernommen */
+function addMissing(name,vol){
+  const list=[...items.values()].filter(x=>(x._g||groupOf(x)).s===name);
+  const pubs=new Map(); for(const x of list) if(x.publisher) pubs.set(x.publisher,(pubs.get(x.publisher)||0)+1);
+  const pub=[...pubs].sort((a,b)=>b[1]-a[1])[0]?.[0]||"";
+  showEdit(null,{series:name, volume:String(vol), title:"", status:"interessant", publisher:pub, tags:[],
+    _heading:"Fehlenden Band anlegen", _hint:`${esc(name)} · Bd. ${esc(vol)} – kommt mit Status „Interessant“ auf deine Wunschliste. Hast du ihn doch, stell den Status auf „Da“.`, _focus:"#edTitle"});
 }
 function seriesDatalist(){ return `<datalist id="seriesList">${[...new Set([...items.values()].map(x=>x.series).filter(Boolean))].sort(coll.compare).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`; }
 
