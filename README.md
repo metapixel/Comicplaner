@@ -1,6 +1,6 @@
 # Comic-Planer
 
-Aktuelle Version: **2.2.1**
+Aktuelle Version: **2.3.0**
 
 Monatsplanung für die Comic-Merkliste aus VLB-TIX – mit Import, Dublettenprüfung, Status pro Titel und Änderungsverlauf. Läuft auf jedem normalen Webspace mit PHP und MySQL/MariaDB und lässt sich auf iPhone, iPad und Mac als App installieren (PWA).
 
@@ -27,15 +27,18 @@ In Safari die Adresse öffnen → **Teilen** → **Zum Home-Bildschirm**.
 ## Bedienung
 
 - **Import:** Excel (.xlsx) oder CSV aus VLB-TIX. Vor dem Speichern zeigt eine Vorschau: neue Titel, geänderte Titel (z. B. verschobener Termin, neuer Preis), mögliche Dubletten (gleicher Titel, andere ISBN), doppelte Zeilen in der Datei, unveränderte Titel und Titel, die nicht mehr in der Merkliste stehen. Status und Notizen bleiben bei jedem Import erhalten.
+- **Neue Bände deiner Reihen:** Der Import erkennt neue Titel aus Reihen, von denen du schon etwas hast (Status Da, Bestellt oder Kaufen) – eigener Reiter „Aus deinen Reihen“ in der Vorschau mit Hinweis, wie viele Bände du hast und ob die Bandnummer schon eingetragen ist. Auf Wunsch kommen sie gleich auf „Kaufen“. In der Planung tragen sie das Schild „deine Reihe“; ein Schalter über der Liste zeigt nur diese.
 - **Status:** Interessant → Kaufen → Bestellt → Da, oder Verworfen.
 - **Monatsansicht:** Summen pro Monat für „Kaufen“ und „Bestellt“. Termine wie „01.2099“ (VLB-Platzhalter) landen unter „Ohne Termin“.
-- **Sammlung:** Reiter „Sammlung“ – alle Comics nach Reihen sortiert (A–Z-Sprungleiste), je Band „gelesen/ungelesen“ mit einem Tipp. Reihen lassen sich umbenennen, zusammenführen und als „komplett“ markieren. VLB-Titel ohne eingetragene Reihe werden anhand von Titel und Bandnummer zugeordnet („Lucky Luke 104“ landet bei Lucky Luke). Einträge ohne ISBN (alte Hefte, Sonderausgaben) über „+ Eintrag ohne ISBN“; eine ISBN kann später im Bearbeiten-Dialog nachgetragen werden.
+- **Sammlung:** Reiter „Sammlung“ – alle Comics nach Reihen sortiert (A–Z-Sprungleiste), je Band „gelesen/ungelesen“ mit einem Tipp. Reihen lassen sich umbenennen, zusammenführen und als „komplett“ markieren.
+  **Lücken:** Fehlende Bandnummern stehen im Reihenkopf („fehlt: 70–81, 83 …“) und als Platzhalter zwischen den Bänden; ein Tipp legt den fehlenden Band mit Reihe und Nummer vorbelegt auf der Wunschliste an. Geprüft wird ab Band 1 (bzw. ab dem ersten vorhandenen Band, wenn die Reihe erst später beginnt) bis zum höchsten; Reihen mit nur einem nummerierten Band und „komplett“ markierte Reihen werden nicht geprüft. Bei Reihen, die du bewusst nur teilweise sammelst: „Lücken ignorieren“. Der Schalter „Reihen mit Lücken“ zeigt nur diese. VLB-Titel ohne eingetragene Reihe werden anhand von Titel und Bandnummer zugeordnet („Lucky Luke 104“ landet bei Lucky Luke). Einträge ohne ISBN (alte Hefte, Sonderausgaben) über „+ Eintrag ohne ISBN“; eine ISBN kann später im Bearbeiten-Dialog nachgetragen werden.
 - **Hab ich das?** Die Suche durchsucht immer alles – unabhängig von Filtern, Zeitraum und Ansicht – und zeigt groß „vorhanden“, „bestellt“, „noch kaufen“ oder „Wunschliste“. Umlaute sind egal („hauptlinge“ findet „Häuptlinge“), mehrere Wörter werden alle gesucht („lucky luke 47“).
 - **Offline:** Die App merkt sich den letzten Stand auf dem Gerät und funktioniert auch ohne Netz (Suche, Ansehen, gelesen/Status/Notiz ändern). Offline-Änderungen werden übertragen, sobald wieder Verbindung besteht. Bearbeiten, Import und Sicherung brauchen eine Verbindung.
 - **Aus Apple Notes übernehmen (Menü ⋯):** Notiz kopieren und einfügen. Überschriften → Reihen, eingerückte Überschriften (Tab) → Unterreihen, Aufzählungspunkte → Bände; eingerückte Punkte unter einem Band (z. B. Inhalt eines Sammelbands) landen in dessen Notiz. `@gelesen`, `@komplett` und `@noch-bestellen` werden ausgewertet, andere `@…` als Tags übernommen, „| Storys: …“ als Notiz. Eine Vorschau zeigt vorher alles; Überschriften ohne Unterpunkte (oft Gruppen wie „Daredevil“) lassen sich abwählen. Eine zweite Übernahme legt nichts doppelt an.
 - **Sicherung (Menü ⋯):** „Sicherung herunterladen“ speichert alles (Einträge, Status, Notizen, Verlauf) als JSON-Datei. „Sicherung einspielen“ stellt diesen Stand vollständig wieder her.
 - **Cover:** Für Titel mit ISBN sucht die App im Hintergrund nach einem Cover – bei Google Books (nur mit eigenem, kostenlosem API-Schlüssel, einzutragen unter Menü ⋯ → „Cover-Einstellungen“) und bei Open Library (kennt deutsche Comics kaum). Gefundene Bilder werden auf dem Webspace gespeichert (Ordner `data/`, muss beschreibbar sein) und für alle Nutzer mitverwendet. Wo nichts gefunden wird, kannst du im Bearbeiten-Dialog ein eigenes Bild wählen, hineinziehen oder aus der Zwischenablage einfügen (z. B. einen Screenshot aus VLB-TIX). Ohne gefundenes Cover wird nach 30 Tagen erneut gesucht – neue Titel bekommen ihr Cover oft erst kurz vor Erscheinen. „Cover entfernen“ schaltet die automatische Suche für diesen Titel ab. Eigene Bilder sind in der Sicherung enthalten; automatisch gefundene werden nach dem Einspielen neu gesucht.
 - **+ Titel:** Ältere oder vergriffene Comics ohne VLB-Export auf die Liste setzen. Sucht im Katalog der Deutschen Nationalbibliothek nach Titel, Reihe, Autor, Verlag oder ISBN (auch mehrere ISBNs auf einmal). Treffer antippen, Status wählen, hinzufügen. Titel, die schon auf der Liste stehen, sind markiert; ähnliche Titel mit anderer ISBN werden angezeigt. Am iPhone lässt sich die ISBN über „Text scannen“ direkt vom Heft abfotografieren. Ist nur das Erscheinungsjahr bekannt, erscheint der Titel unter „Jahr · ohne Monat“.
+- **Große Listen:** Planung und Sammlung zeigen zuerst 100 Titel bzw. 60 Reihen und laden beim Scrollen automatisch nach; Monats- und Buchstabenleiste springen auch zu noch nicht geladenen Stellen. Suche, Statistik, Export und Offline-Nutzung arbeiten weiter mit allen Daten.
 - **Statistik:** Reiter „Statistik“ oben links – erwartete Ausgaben pro Monat als gestapelte Balken (Da, Bestellt, Kaufen, optional „Interessant“ als mögliche Ausgaben), Kennzahlen, Tabellenansicht. Verlagsauswahl, Suche und Zeitraum wirken auch hier; Klick auf einen Monat springt in die Liste.
 - **Menü (⋯):** CSV-Export der aktuell gefilterten Liste (öffnet sich in Excel/Numbers), Passwort ändern, Abmelden.
 - **Titel entfernen:** Titel aufklappen → „Titel entfernen“.
@@ -65,6 +68,7 @@ Alle Dateien überschreiben – **außer `inc/config.php` und dem Ordner `data/`
 
 ## Versionen
 
+- 2.3.0 – Fehlende Bände einer Reihe (Lücken) mit „auf Wunschliste“, Import markiert neue Bände aus Reihen, die du sammelst (optional direkt „Kaufen“), große Listen werden beim Scrollen nachgeladen; Vorschau zählt bei „Nicht mehr in Liste“ nur noch Titel aus der Merkliste
 - 2.2.1 – Cover-Upload repariert (Bild wählen, Ziehen, Einfügen mit Strg+V / ⌘V)
 - 2.2.0 – Cover: automatisch über Google Books und Open Library, eigene Bilder per Auswahl, Drag & Drop oder Einfügen
 - 2.1.0 – Titel manuell anlegen direkt aus „+ Titel“ (auch wenn die DNB nicht erreichbar ist), Einträge duplizieren (nächster Band), Filter „Komplette Reihen ausblenden“ in der Sammlung

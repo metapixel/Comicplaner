@@ -6,7 +6,7 @@
 declare(strict_types=1);
 
 const APP_NAME    = 'Comic-Planer';
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.3.0';
 const APP_SOURCE_URL = 'https://github.com/metapixel/Comicplaner';   // AGPL §13: Quellcode für Nutzer erreichbar halten
 const STATUSES    = ['interessant', 'kaufen', 'bestellt', 'da', 'verworfen'];
 
@@ -192,7 +192,7 @@ function schema_sql(string $p): array {
             KEY idx_isbn (isbn), KEY idx_user_isbn (user_id, isbn)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         "CREATE TABLE IF NOT EXISTS {$p}series_meta (
-            user_id INT NOT NULL DEFAULT 0, name VARCHAR(300) NOT NULL, complete TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (user_id, name(191))
+            user_id INT NOT NULL DEFAULT 0, name VARCHAR(300) NOT NULL, complete TINYINT(1) NOT NULL DEFAULT 0, nogaps TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (user_id, name(191))
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         "CREATE TABLE IF NOT EXISTS {$p}import_items (
             import_id INT NOT NULL, isbn CHAR(13) NOT NULL, PRIMARY KEY (import_id, isbn)
@@ -201,7 +201,7 @@ function schema_sql(string $p): array {
 }
 
 /* ---------- Schema-Aktualisierung bestehender Installationen ---------- */
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 function migrate(): void {
     $v = (int)setting('schema_version', '1');
     if ($v >= SCHEMA_VERSION) return;
@@ -247,6 +247,10 @@ function migrate(): void {
         $cols = array_column($pdo->query('SHOW COLUMNS FROM ' . t('comics'))->fetchAll(), 'Field');
         foreach (['cover' => "VARCHAR(8) NOT NULL DEFAULT ''", 'cover_at' => 'DATETIME NULL', 'cover_ver' => 'INT NOT NULL DEFAULT 0'] as $c => $def)
             if (!in_array($c, $cols, true)) $pdo->exec('ALTER TABLE ' . t('comics') . " ADD COLUMN $c $def");
+    }
+    if ($v < 6) {   // Reihen: Lückenanzeige pro Reihe abschaltbar
+        $cols = array_column($pdo->query('SHOW COLUMNS FROM ' . t('series_meta'))->fetchAll(), 'Field');
+        if (!in_array('nogaps', $cols, true)) $pdo->exec('ALTER TABLE ' . t('series_meta') . " ADD COLUMN nogaps TINYINT(1) NOT NULL DEFAULT 0");
     }
     set_setting('schema_version', (string)SCHEMA_VERSION);
 }
