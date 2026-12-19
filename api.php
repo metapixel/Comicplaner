@@ -250,13 +250,13 @@ case 'import':
                 }
                 $set[] = "$col = ?"; $vals[] = $new;
                 if ($col === 'date_raw') { $set[] = 'pub_date = ?'; $vals[] = $c['pub_date']; $set[] = 'pub_month = ?'; $vals[] = $c['pub_month']; }
-                if ($col === 'title' || $col === 'subtitle') { $set[] = 'title_key = ?'; $vals[] = $c['title_key']; }
+                if (($col === 'title' || $col === 'subtitle') && !in_array('title_key = ?', $set, true)) { $set[] = 'title_key = ?'; $vals[] = $c['title_key']; }   // nur einmal, auch wenn Titel und Untertitel sich ändern
             }
             if ($set) {
                 $set[] = 'changed_import_id = ?'; $vals[] = $impId;
                 $set[] = 'changed_at = UTC_TIMESTAMP()';
                 array_push($vals, $U, $isbn);
-                $pdo->prepare('UPDATE ' . t('comics') . ' SET ' . implode(', ', array_unique($set)) . ' WHERE user_id = ? AND isbn = ?')->execute($vals);
+                $pdo->prepare('UPDATE ' . t('comics') . ' SET ' . implode(', ', $set) . ' WHERE user_id = ? AND isbn = ?')->execute($vals);
                 $chg++;
             }
         }

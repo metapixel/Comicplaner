@@ -1,6 +1,6 @@
 # Comic-Planer
 
-Aktuelle Version: **2.3.0**
+Aktuelle Version: **2.3.1**
 
 Monatsplanung für die Comic-Merkliste aus VLB-TIX – mit Import, Dublettenprüfung, Status pro Titel und Änderungsverlauf. Läuft auf jedem normalen Webspace mit PHP und MySQL/MariaDB und lässt sich auf iPhone, iPad und Mac als App installieren (PWA).
 
@@ -68,6 +68,7 @@ Alle Dateien überschreiben – **außer `inc/config.php` und dem Ordner `data/`
 
 ## Versionen
 
+- 2.3.1 – Import repariert: Titel, bei denen sich Titel und Untertitel gleichzeitig geändert hatten, ließen den ganzen Import scheitern
 - 2.3.0 – Fehlende Bände einer Reihe (Lücken) mit „auf Wunschliste“, Import markiert neue Bände aus Reihen, die du sammelst (optional direkt „Kaufen“), große Listen werden beim Scrollen nachgeladen; Vorschau zählt bei „Nicht mehr in Liste“ nur noch Titel aus der Merkliste
 - 2.2.1 – Cover-Upload repariert (Bild wählen, Ziehen, Einfügen mit Strg+V / ⌘V)
 - 2.2.0 – Cover: automatisch über Google Books und Open Library, eigene Bilder per Auswahl, Drag & Drop oder Einfügen
